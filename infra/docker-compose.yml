@@ -1,0 +1,103 @@
+# ¿you? (edición 2027) — stack reproducible de demo.
+#
+#   npm run build            # genera dist/index.html + dist/csp-snippet.conf
+#   docker compose -f infra/docker-compose.yml --env-file infra/.env up --build
+#
+# Servicios:
+#   proxy    nginx con TLS/HTTP, CSP, cabeceras de seguridad y access_log off.
+#   backend  API Axum + WebSocket + worker de purga (usuario sin privilegios).
+#   cache    Redis sin persistencia (--save "" --appendonly no) en una red
+#            interna sin salida: si el contenedor muere, no queda nada.
+#
+# Solo el proxy publica puertos. El backend no es accesible desde el exterior
+# y Redis no es accesible ni desde el backend salvo por la red `cache`.
+
+name: you-2027
+
+services:
+  proxy:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.web
+    # El entrypoint por defecto de la imagen de nginx escribe plantillas en
+    # /etc/nginx; con el sistema de archivos de solo lectura lo saltamos.
+    entrypoint: ["nginx", "-g", "daemon off;"]
+    ports:
+      - "${YOU_HTTP_PORT:-8080}:80"
+    depends_on:
+      backend:
+        condition: service_started
+    read_only: true
+    tmpfs:
+      - /tmp
+      - /var/cache/nginx
+    cap_drop: ["ALL"]
+    cap_add: ["NET_BIND_SERVICE", "CHOWN", "SETUID", "SETGID"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [edge]
+
+  backend:
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile.backend
+    environment:
+      YOU_BIND: 0.0.0.0:8080
+      YOU_REPO: redis
+      REDIS_URL: redis://cache:6379/0
+      YOU_PURGE_SECS: "30"
+      YOU_RATE_MAX: "6"
+      YOU_RATE_WINDOW_SECS: "60"
+      YOU_LOG_JSON: "1"
+      RUST_LOG: info
+      # Sin YOU_RATE_SALT: el proceso genera una sal aleatoria de 128 bits al
+      # arrancar y solo la usa para derivar hashes efímeros de rate limit.
+    depends_on:
+      cache:
+        condition: service_healthy
+    expose:
+      - "8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [edge, cache]
+
+  cache:
+    image: redis:7.4-alpine
+    # Efímero de verdad: ni RDB ni AOF. El TTL nativo es el único mecanismo
+    # de persistencia... y no persiste nada.
+    command:
+      - redis-server
+      - --save
+      - ""
+      - --appendonly
+      - "no"
+      - --maxmemory
+      - 128mb
+      - --maxmemory-policy
+      - allkeys-lru
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+      start_period: 3s
+    read_only: true
+    tmpfs:
+      - /data
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    networks: [cache]
+
+networks:
+  # Zona pública: solo proxy y backend.
+  edge:
+  # Zona de datos: Redis no tiene ruta a Internet ni al proxy.
+  cache:
+    internal: true

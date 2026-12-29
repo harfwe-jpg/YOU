@@ -1,0 +1,9 @@
+node_modules
+dist
+qa-screens
+.git
+backend/target
+wasm/**/target
+contracts
+docs
+*.log

@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://you.invalid/contracts/event.schema.json",
+  "title": "ServerEvent",
+  "description": "Mensajes que el servidor envía por /api/v1/ws. El cliente solo puede enviar {\"type\":\"ping\"}.",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "now", "ttl_seconds", "active_threads"],
+      "properties": {
+        "type": { "const": "hello" },
+        "now": { "type": "integer" },
+        "ttl_seconds": { "const": 86400 },
+        "active_threads": { "type": "integer", "minimum": 0 }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "thread"],
+      "properties": {
+        "type": { "const": "thread_created" },
+        "thread": { "$ref": "https://you.invalid/contracts/thread.schema.json" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "thread_id", "post", "last_activity_at"],
+      "properties": {
+        "type": { "const": "post_created" },
+        "thread_id": { "type": "integer", "minimum": 1 },
+        "post": { "$ref": "https://you.invalid/contracts/thread.schema.json#/$defs/post" },
+        "last_activity_at": { "type": "integer" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "ids", "at"],
+      "properties": {
+        "type": { "const": "purged" },
+        "ids": {
+          "type": "array",
+          "items": { "type": "integer", "minimum": 1 },
+          "description": "Solo ids: el contenido ya no existe en ninguna parte."
+        },
+        "at": { "type": "integer" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "now"],
+      "properties": {
+        "type": { "const": "pong" },
+        "now": { "type": "integer" }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "code", "message"],
+      "properties": {
+        "type": { "const": "error" },
+        "code": { "type": "string" },
+        "message": { "type": "string" }
+      }
+    }
+  ]
+}

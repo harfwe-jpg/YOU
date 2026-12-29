@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://you.invalid/contracts/error.schema.json",
+  "title": "ApiError",
+  "description": "Sobre uniforme de error para cualquier respuesta 4xx/5xx de la API.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["error"],
+  "properties": {
+    "error": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "enum": [
+            "VALIDATION_ERROR",
+            "NOT_FOUND",
+            "EXPIRED",
+            "RATE_LIMITED",
+            "PAYLOAD_TOO_LARGE",
+            "INTERNAL_ERROR"
+          ],
+          "description": "NOT_FOUND = nunca existió (404). EXPIRED = existió y se purgó (410)."
+        },
+        "message": { "type": "string" },
+        "fields": {
+          "type": "object",
+          "additionalProperties": { "type": "string" },
+          "description": "Solo en VALIDATION_ERROR: campo → motivo."
+        }
+      }
+    }
+  }
+}

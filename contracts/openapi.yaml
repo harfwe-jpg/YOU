@@ -1,0 +1,422 @@
+openapi: 3.1.0
+info:
+  title: ¿you? API
+  version: "1.0.0"
+  summary: Tablero anónimo y efímero — todo se purga físicamente a las 24 horas.
+  description: |
+    API REST + WebSocket de ¿you? (edición 2027).
+
+    Reglas que el contrato hace explícitas:
+    - No existe autenticación, cuentas, cookies ni sesiones. Ningún endpoint las acepta.
+    - Todo recurso vive como máximo 86 400 s desde su creación. No hay endpoint
+      de historial, archivo ni restauración.
+    - `404` = nunca existió. `410` = existió y su TTL se cumplió (purga física).
+    - El contenido es texto plano. El servidor no interpreta HTML ni lo devuelve
+      como tal (`Content-Type: application/json` siempre).
+    - Los errores comparten el sobre `Error`.
+  contact:
+    name: ¿you?
+servers:
+  - url: /api/v1
+    description: Servido por el proxy inverso en el mismo origen que la SPA.
+tags:
+  - name: hilos
+  - name: voces
+  - name: meta
+  - name: tiempo real
+paths:
+  /threads:
+    get:
+      tags: [hilos]
+      operationId: listThreads
+      summary: Lista los hilos vivos
+      parameters:
+        - { name: room, in: query, schema: { $ref: "#/components/schemas/RoomSlug" } }
+        - { name: sort, in: query, schema: { $ref: "#/components/schemas/SortMode" } }
+        - name: q
+          in: query
+          description: Búsqueda local sobre título y cuerpos de hilos vivos (máx. 80 caracteres).
+          schema: { type: string, maxLength: 80 }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 30 } }
+        - { name: offset, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200":
+          description: Hilos vivos filtrados y ordenados.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FeedResponse" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+    post:
+      tags: [hilos]
+      operationId: createThread
+      summary: Abre un hilo (y su voz #1)
+      description: |
+        Valida tamaño y texto plano, extrae las citas `>>N` y persiste el
+        agregado con `expires_at = created_at + 86 400`.
+        Sujeto a rate limit anónimo por ventana deslizante (6 envíos / 60 s).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewThread" }
+      responses:
+        "201":
+          description: Hilo creado. `Location` apunta al recurso.
+          headers:
+            Location:
+              schema: { type: string, example: /api/v1/threads/4182 }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Thread" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /threads/{id}:
+    get:
+      tags: [hilos]
+      operationId: getThread
+      summary: Lee un hilo con sus voces
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        "200":
+          description: Hilo vivo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Thread" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /threads/{id}/posts:
+    post:
+      tags: [voces]
+      operationId: createReply
+      summary: Responde en un hilo vivo
+      description: |
+        La voz hereda el `expires_at` del hilo (nunca lo sobrevive). El id es
+        secuencial y global. Sujeto a rate limit anónimo.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewReply" }
+      responses:
+        "201":
+          description: Voz creada.
+          headers:
+            Location:
+              schema: { type: string, example: /api/v1/posts/4183 }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Post" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "413": { $ref: "#/components/responses/PayloadTooLarge" }
+        "422": { $ref: "#/components/responses/ValidationError" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /posts/{id}:
+    get:
+      tags: [voces]
+      operationId: getPost
+      summary: Resuelve una voz y su hilo (para citas >>N y vistas previas)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        "200":
+          description: Voz viva con su hilo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PostWithThread" }
+        "404": { $ref: "#/components/responses/NotFound" }
+        "410": { $ref: "#/components/responses/Gone" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /rooms:
+    get:
+      tags: [meta]
+      operationId: listRooms
+      summary: Salas y recuento de hilos vivos
+      responses:
+        "200":
+          description: Cuatro salas canónicas.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/RoomsResponse" }
+  /stats:
+    get:
+      tags: [meta]
+      operationId: getStats
+      summary: Pulso agregado del tablero
+      description: Solo agregados. Ni identificadores ni datos por petición.
+      responses:
+        "200":
+          description: Estadísticas del tablero.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Stats" }
+        "503": { $ref: "#/components/responses/Unavailable" }
+  /ws:
+    get:
+      tags: [tiempo real]
+      operationId: watchBoard
+      summary: Eventos del tablero (WebSocket, solo lectura)
+      description: |
+        El servidor envía `hello` al conectar y después `thread_created`,
+        `post_created` y `purged`. `purged` lleva ids, nunca contenido.
+        El cliente solo puede enviar `{"type":"ping"}` → `{"type":"pong"}`.
+        No se aceptan escrituras por WebSocket.
+      responses:
+        "101":
+          description: Cambio de protocolo a WebSocket.
+        "400":
+          description: No es una petición de actualización válida.
+  /healthz:
+    get:
+      tags: [meta]
+      operationId: healthz
+      summary: Sonda de vida
+      responses:
+        "200":
+          description: Proceso vivo.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+  /readyz:
+    get:
+      tags: [meta]
+      operationId: readyz
+      summary: Sonda de preparación
+      responses:
+        "200":
+          description: Repositorio accesible.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Health" }
+components:
+  schemas:
+    RoomSlug:
+      type: string
+      enum: [desahogo, ideas, dudas, random]
+    SortMode:
+      type: string
+      enum: [recent, activity, tension, expiring]
+      default: recent
+    NewThread:
+      type: object
+      additionalProperties: false
+      required: [room, title, body]
+      properties:
+        room: { $ref: "#/components/schemas/RoomSlug" }
+        title: { type: string, minLength: 1, maxLength: 90 }
+        body: { type: string, minLength: 2, maxLength: 1200 }
+    NewReply:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body: { type: string, minLength: 2, maxLength: 1200 }
+    Post:
+      type: object
+      required: [id, thread_id, room, body, created_at, expires_at, is_op, cites]
+      properties:
+        id: { type: integer, format: int64, minimum: 1 }
+        thread_id: { type: integer, format: int64, minimum: 1 }
+        room: { $ref: "#/components/schemas/RoomSlug" }
+        body:
+          type: string
+          maxLength: 1200
+          description: Texto plano. Nunca HTML. Las citas `>>N` viajan tal cual.
+        created_at: { type: integer, format: int64, description: Segundos Unix }
+        expires_at: { type: integer, format: int64, description: "created_at + 86400 como máximo" }
+        is_op: { type: boolean }
+        cites:
+          type: array
+          maxItems: 32
+          items: { type: integer, format: int64, minimum: 1 }
+    Thread:
+      type: object
+      required:
+        - id
+        - room
+        - title
+        - created_at
+        - expires_at
+        - last_activity_at
+        - reply_count
+        - citations_count
+        - posts
+      properties:
+        id: { type: integer, format: int64, minimum: 1 }
+        room: { $ref: "#/components/schemas/RoomSlug" }
+        title: { type: string, maxLength: 90 }
+        created_at: { type: integer, format: int64 }
+        expires_at: { type: integer, format: int64 }
+        last_activity_at: { type: integer, format: int64 }
+        reply_count: { type: integer, minimum: 0 }
+        citations_count: { type: integer, minimum: 0 }
+        posts:
+          type: array
+          minItems: 1
+          items: { $ref: "#/components/schemas/Post" }
+    FeedResponse:
+      type: object
+      required: [items, sort, server_time, ttl_seconds]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Thread" }
+        sort: { $ref: "#/components/schemas/SortMode" }
+        server_time: { type: integer, format: int64 }
+        ttl_seconds: { type: integer, format: int64, const: 86400 }
+    PostWithThread:
+      type: object
+      required: [post, thread]
+      properties:
+        post: { $ref: "#/components/schemas/Post" }
+        thread: { $ref: "#/components/schemas/Thread" }
+    RoomsResponse:
+      type: object
+      required: [rooms, server_time]
+      properties:
+        rooms:
+          type: array
+          items:
+            type: object
+            required: [slug, name, tagline, active_threads]
+            properties:
+              slug: { $ref: "#/components/schemas/RoomSlug" }
+              name: { type: string }
+              tagline: { type: string }
+              active_threads: { type: integer, minimum: 0 }
+        server_time: { type: integer, format: int64 }
+    Stats:
+      type: object
+      required:
+        - active_threads
+        - active_posts
+        - citations
+        - next_expiry_at
+        - server_time
+        - ttl_seconds
+        - repo
+      properties:
+        active_threads: { type: integer, minimum: 0 }
+        active_posts: { type: integer, minimum: 0 }
+        citations: { type: integer, minimum: 0 }
+        next_expiry_at: { type: [integer, "null"], format: int64 }
+        server_time: { type: integer, format: int64 }
+        ttl_seconds: { type: integer, format: int64, const: 86400 }
+        repo: { type: string, enum: [memory, redis] }
+    Health:
+      type: object
+      required: [status, repo, ttl_seconds]
+      properties:
+        status: { type: string, enum: [ok, ready] }
+        repo: { type: string, enum: [memory, redis] }
+        ttl_seconds: { type: integer, format: int64, const: 86400 }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum:
+                - VALIDATION_ERROR
+                - NOT_FOUND
+                - EXPIRED
+                - RATE_LIMITED
+                - PAYLOAD_TOO_LARGE
+                - INTERNAL_ERROR
+            message: { type: string }
+            fields:
+              type: object
+              additionalProperties: { type: string }
+    ServerEvent:
+      oneOf:
+        - type: object
+          required: [type, now, ttl_seconds]
+          properties:
+            type: { const: hello }
+            now: { type: integer, format: int64 }
+            ttl_seconds: { type: integer, const: 86400 }
+            active_threads: { type: integer, minimum: 0 }
+        - type: object
+          required: [type, thread]
+          properties:
+            type: { const: thread_created }
+            thread: { $ref: "#/components/schemas/Thread" }
+        - type: object
+          required: [type, thread_id, post, last_activity_at]
+          properties:
+            type: { const: post_created }
+            thread_id: { type: integer }
+            post: { $ref: "#/components/schemas/Post" }
+            last_activity_at: { type: integer, format: int64 }
+        - type: object
+          required: [type, ids, at]
+          properties:
+            type: { const: purged }
+            ids:
+              type: array
+              items: { type: integer }
+              description: Solo ids. El contenido ya no existe.
+            at: { type: integer, format: int64 }
+        - type: object
+          required: [type, now]
+          properties:
+            type: { const: pong }
+            now: { type: integer, format: int64 }
+        - type: object
+          required: [type, code, message]
+          properties:
+            type: { const: error }
+            code: { type: string }
+            message: { type: string }
+  responses:
+    ValidationError:
+      description: Cuerpo inválido (422). `error.fields` identifica el campo.
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    NotFound:
+      description: Nunca existió (404).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error: { code: NOT_FOUND, message: Eso no existe. }
+    Gone:
+      description: Existió y el TTL de 24 h se cumplió; se purgó físicamente (410).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+          example:
+            error:
+              code: EXPIRED
+              message: Esto existió. El TTL de 24 h se cumplió y se purgó.
+    RateLimited:
+      description: Demasiados envíos en la ventana (429).
+      headers:
+        Retry-After:
+          schema: { type: integer, example: 30 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    PayloadTooLarge:
+      description: El cuerpo supera el límite (413).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }
+    Unavailable:
+      description: El almacén efímero no responde (503).
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Error" }

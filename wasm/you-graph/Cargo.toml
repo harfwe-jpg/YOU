@@ -1,0 +1,17 @@
+[package]
+name = "you-graph"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Motor de graph, ranking y TTL de ¿you? compilado a WebAssembly sin wasm-bindgen"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

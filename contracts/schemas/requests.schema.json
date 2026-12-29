@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://you.invalid/contracts/requests.schema.json",
+  "title": "RequestBodies",
+  "description": "Cuerpos aceptados por la API. additionalProperties: false en todos (deny_unknown_fields en Rust).",
+  "$defs": {
+    "NewThread": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["room", "title", "body"],
+      "properties": {
+        "room": { "enum": ["desahogo", "ideas", "dudas", "random"] },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 90,
+          "description": "Se normaliza: se colapsan espacios y se eliminan caracteres de control y overrides bidi."
+        },
+        "body": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 1200,
+          "description": "Texto plano. Las citas >>N se extraen y se devuelven en cites. Máximo 32 citas por voz."
+        }
+      }
+    },
+    "NewReply": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body"],
+      "properties": {
+        "body": { "type": "string", "minLength": 2, "maxLength": 1200 }
+      }
+    },
+    "ClientEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type"],
+      "properties": {
+        "type": { "const": "ping" }
+      }
+    }
+  }
+}

@@ -1,0 +1,77 @@
+# Dependencias y artefactos JS/TS
+node_modules/
+dist/
+dist-ssr/
+build/
+out/
+qa-screens/
+coverage/
+*.local
+*.tsbuildinfo
+*.tgz
+
+# Rust y WASM
+target/
+backend/target/
+wasm/target/
+wasm/you-graph/target/
+wasm/pkg/
+**/*.rs.bk
+*.pdb
+
+# Variables de entorno y secretos
+.env
+.env.*
+infra/.env
+infra/.env.*
+!.env.example
+!.env.template
+!infra/.env.example
+*secret*
+*credentials*
+*service-account*.json
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_ed25519*
+*.kdbx
+
+# Bases de datos, dumps y backups
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.dump
+*.bak
+*.backup
+*.orig
+
+# Logs y temporales
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+
+# Sistema operativo y editores
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

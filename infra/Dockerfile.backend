@@ -1,0 +1,49 @@
+# syntax=docker/dockerfile:1.7
+#
+# Backend de ¿you?: imagen multi-etapa, sin toolchain en la imagen final.
+# Contexto de build: raíz del repositorio (ver docker-compose.yml).
+
+# ---------------------------------------------------------------------------
+# 1. Compilación
+# ---------------------------------------------------------------------------
+FROM rust:1-bookworm AS build
+
+WORKDIR /app
+
+# Se copian primero los manifiestos para cachear la compilación de dependencias.
+COPY backend/Cargo.toml backend/Cargo.lock ./
+
+# Capa de dependencias con un src vacío (se invalida sola cuando cambia el código).
+RUN mkdir -p src \
+    && printf 'pub fn _placeholder() {}\n' > src/lib.rs \
+    && printf 'fn main() {}\n' > src/main.rs \
+    && cargo build --release --locked \
+    && rm -rf src
+
+COPY backend/src ./src
+
+# `touch` fuerza recompilar solo el crate propio.
+RUN touch src/lib.rs src/main.rs \
+    && cargo build --release --locked \
+    && strip target/release/you-backend
+
+# ---------------------------------------------------------------------------
+# 2. Ejecución
+# ---------------------------------------------------------------------------
+FROM debian:bookworm-slim AS runtime
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system --no-create-home --uid 10001 --shell /usr/sbin/nologin you
+
+COPY --from=build /app/target/release/you-backend /usr/local/bin/you-backend
+
+USER 10001:10001
+EXPOSE 8080
+
+# Sin variables por defecto inseguras: todo llega por entorno (compose).
+ENV YOU_BIND=0.0.0.0:8080 \
+    RUST_LOG=info
+
+ENTRYPOINT ["/usr/local/bin/you-backend"]
